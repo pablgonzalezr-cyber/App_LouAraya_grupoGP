@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.applouaraya_grupogp.viewmodel.DolarViewModel
 import java.time.format.DateTimeFormatter
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -25,13 +28,19 @@ private fun PrecioReferencialUsd(precioClp: Int, vm: DolarViewModel = viewModel(
     LaunchedEffect(Unit) { vm.cargar() }
     Column {
         estado.consulta.indicador?.let { dolar ->
-            val monto = NumberFormat.getNumberInstance(Locale.forLanguageTag("es-CL")).apply {
+            val formato = NumberFormat.getNumberInstance(Locale.forLanguageTag("es-CL")).apply {
                 minimumFractionDigits = 2
                 maximumFractionDigits = 2
-            }.format(dolar.convertir(precioClp))
+            }
+            val monto = formato.format(dolar.convertir(precioClp))
             Text("≈ USD $monto · Referencial", color = LouColors.Cafe)
             Text("Dólar observado del ${dolar.fecha.format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))}",
                 style = MaterialTheme.typography.bodySmall)
+            Text("1 USD = ${formato.format(dolar.pesosPorDolar)} CLP", style = MaterialTheme.typography.bodySmall)
+            Text(buildAnnotatedString {
+                append("Fuente: ")
+                withLink(LinkAnnotation.Url("https://indicadores.cl/api/")) { append("indicadores.cl") }
+            }, style = MaterialTheme.typography.bodySmall)
         }
         estado.consulta.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (estado.cargando) Text("Consultando dólar observado…", style = MaterialTheme.typography.bodySmall)

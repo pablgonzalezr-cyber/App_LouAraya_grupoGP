@@ -304,7 +304,7 @@ private fun solicitudesServidorVm(owner: androidx.navigation.NavBackStackEntry, 
     val context = LocalContext.current.applicationContext
     val factory = remember(local, admin) { viewModelFactory { initializer {
         val prefs = context.getSharedPreferences("estados_cotizaciones_servidor", Context.MODE_PRIVATE)
-        val prefijo = "${com.example.applouaraya_grupogp.BuildConfig.COTIZACIONES_URL}|$local|"
+        val prefijo = prefijoSeguimiento(com.example.applouaraya_grupogp.BuildConfig.COTIZACIONES_URL, local)
         SolicitudesServidorViewModel(CotizacionesRemotasRepository(), admin, SeguimientoSolicitudes(
             { prefs.getString(prefijo + it, null) },
             { clave, valor -> prefs.edit().putString(prefijo + clave, valor).apply() }

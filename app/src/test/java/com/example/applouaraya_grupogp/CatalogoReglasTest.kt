@@ -40,7 +40,7 @@ class CatalogoReglasTest {
         for (url in listOf("", "https://a@ejemplo.test/", "https://:abc@ejemplo.test/",
             "https://ejemplo.test/ruta", "https://ejemplo.test/?dato", "https://ejemplo.test/#dato",
             "http://ejemplo.test/")) {
-            assertThrows(IllegalArgumentException::class.java) { ProductosRemotos.retrofit(url, false) }
+            assertThrows(IllegalArgumentException::class.java) { ProductosRemotos.api(url) }
         }
         for ((nombre,clave) in listOf("" to "abc", "a:b" to "abc", "persona" to "")) {
             assertThrows(IllegalArgumentException::class.java) { ProductosRemotos.credencial(nombre,clave) }

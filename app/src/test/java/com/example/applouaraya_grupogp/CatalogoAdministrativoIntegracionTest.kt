@@ -31,7 +31,7 @@ class CatalogoAdministrativoIntegracionTest {
 
     @Before fun preparar() {
         val url = System.getenv("LOU_PRUEBA_RETROFIT_URL")
-        Assume.assumeTrue(url != null && url == BuildConfig.CATALOGO_URL && url == BuildConfig.CATALOGO_ADMIN_URL)
+        Assume.assumeTrue(url != null && url == BuildConfig.CATALOGO_URL)
         for ((key, variable) in mapOf("javax.net.ssl.trustStore" to "LOU_PRUEBA_RETROFIT_TRUSTSTORE",
             "javax.net.ssl.trustStorePassword" to "LOU_PRUEBA_RETROFIT_TRUSTSTORE_CLAVE")) {
             propiedades[key] = System.setProperty(key, requireNotNull(System.getenv(variable)))

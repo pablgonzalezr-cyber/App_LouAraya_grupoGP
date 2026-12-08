@@ -3,11 +3,7 @@ package com.example.applouaraya_grupogp.repository
 import com.example.applouaraya_grupogp.BuildConfig
 import java.io.IOException
 import okhttp3.Credentials
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import retrofit2.HttpException
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 
 /** Credencial de sesión Basic. Su propietario controla su vida en memoria. */
 class CuentaCotizaciones internal constructor(internal val autorizacion: String)
@@ -21,20 +17,12 @@ class ErrorCotizaciones(val codigo: Int, causa: HttpException) : Exception(when 
     else -> "El servicio de cotizaciones respondió HTTP $codigo."
 }, causa)
 
-class CotizacionesRemotasRepository(url: String = BuildConfig.COTIZACIONES_URL) {
-    private val api: CotizacionesApi by lazy {
-        val base = HttpUrl.parse(url)
-        require(base != null && base.username().isEmpty() && base.password().isEmpty() &&
-            base.query() == null && base.fragment() == null && base.encodedPath().endsWith('/')) {
-            "Configura louCotizacionesUrl con una URL base válida."
-        }
-        require(base.isHttps || (BuildConfig.DEBUG && base.host() in setOf("127.0.0.1", "10.0.2.2"))) {
-            "Cotizaciones requiere HTTPS o un puerto local de pruebas en debug."
-        }
-        val cliente = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false).build()
-        Retrofit.Builder().baseUrl(base).client(cliente).addConverterFactory(GsonConverterFactory.create())
-            .build().create(CotizacionesApi::class.java)
-    }
+class CotizacionesRemotasRepository internal constructor(crearApi: () -> CotizacionesApi) {
+    constructor(url: String = BuildConfig.COTIZACIONES_URL) : this({
+        GatewayRetrofit.crear(url, "cotizaciones").create(CotizacionesApi::class.java)
+    })
+
+    private val api by lazy(crearApi)
 
     suspend fun registrar(correo: String, clave: String) = solicitar { api.registrar(RegistroClienteRequest(correo.trim(), clave)) }
 

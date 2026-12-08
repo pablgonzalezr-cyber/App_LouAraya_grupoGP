@@ -1,308 +1,163 @@
-# Lou Araya — Etapa 7A: backend de productos
+# Registro local de servicios de Lou Araya
 
-Backend académico propio y provisional, independiente del supuesto servidor de la cátedra. No está conectado a Android ni a Room. Implementado y verificado el **18 de octubre de 2026** en `feature/cotizaciones`.
+| Carpeta desde la raíz | Función | Puerto |
+|---|---|---:|
+| `app/` | Android usa Retrofit para acceder a las API por Gateway | |
+| `backend/eureka-server/` | Dashboard y registro Eureka en memoria | 8761 |
+| `backend/api-gateway/` | Entrada WebFlux a las API mediante Eureka y LoadBalancer | 8080 |
+| `backend/ms-catalogo/` | Productos y campañas | 8095 |
+| `backend/ms-cotizaciones/` | Clientes y cotizaciones | 8096 |
+| `backend/ms-colecciones/` | Colecciones y asociaciones con productos | 8097 |
 
-## Inicio desde PowerShell de Android Studio
+Al iniciar, cada cliente publica su nombre, dirección y puerto en `http://localhost:8761/eureka/` y renueva periódicamente su registro. Al cerrar de forma ordenada, cancela su inscripción. El servidor escucha en loopback y mantiene su propio registro. Gateway consulta ese registro para elegir una instancia por nombre. Colecciones consulta el registro para validar los identificadores de productos y obtener sus datos públicos desde Catálogo. Android utiliza Gateway en 8080. Los puertos internos 8095, 8096 y 8097 siguen disponibles para comprobaciones locales.
 
-Desde la raíz del repositorio, en PowerShell:
+Los cinco proyectos Maven usan Java 17, Spring Boot 3.5.16 y el BOM `org.springframework.cloud:spring-cloud-dependencies:2025.0.3`. El servidor incorpora `spring-cloud-starter-netflix-eureka-server` y activa `@EnableEurekaServer`. Cada servicio de negocio incorpora `spring-cloud-starter-netflix-eureka-client`. El BOM selecciona Spring Cloud Netflix 4.3.3. El soporte abierto de esta línea finalizó el 30 de junio de 2026. [Anuncio de Spring](https://spring.io/blog/2026/06/11/spring-cloud-2025-0-3-aka-northfields-has-been-released/)
 
-```powershell
-$env:LOU_ADMIN_USUARIO = 'admin-demo'
-$claveLou = Read-Host 'Clave demo de 12 o más caracteres ASCII (máximo 72)' -AsSecureString
-$env:LOU_ADMIN_CLAVE = [System.Net.NetworkCredential]::new('', $claveLou).Password
-powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\Start-Backend.ps1
-```
+## Arranque con PowerShell
 
-**Swagger:** <http://127.0.0.1:8095/swagger-ui/index.html> (también `/swagger-ui.html`).
-
-**OpenAPI JSON:** <http://127.0.0.1:8095/v3/api-docs>.
-
-**Catálogo público:** <http://127.0.0.1:8095/api/productos>.
-
-`Start-Backend.ps1` selecciona el JDK portátil existente en `backend/.tools/jdk-17.0.20.1+1`, comprueba Java 17, cambia al directorio `backend` y ejecuta `mvnw.cmd spring-boot:run`. No cambia Java global ni el JDK de Gradle/Android Studio. Restaura el directorio y JAVA_HOME del proceso al terminar.
-
-El servidor permanece en esa terminal. Para detenerlo usa **Ctrl+C**; si Windows pregunta «¿Desea terminar el trabajo por lotes?», responde **S**. Reinícialo con el mismo comando y el mismo usuario/clave de esa terminal.
-
-Las variables se heredan por el proceso hijo y no se guardan en archivos ni en Git. No hay contraseña administrativa predeterminada. Las credenciales de Android no se utilizan aquí. Los archivos `.env` se ignoran, pero **no se cargan automáticamente**: configura las variables en PowerShell. La clave tiene mínimo 12 caracteres y máximo 72 bytes UTF-8; usar ASCII evita confusión con ese límite de BCrypt.
-
-La opción `-ExecutionPolicy Bypass` se limita al proceso PowerShell que ejecuta el script y no cambia la política global. Fue necesaria porque este computador bloquea scripts por defecto.
-
-### JDK y Maven en otro computador
-
-El JDK y sus ZIP no se versionan. Para preparar uno portátil en Windows x64:
+Abre cinco terminales en la raíz del repositorio. Ejecuta este bloque en cada una para seleccionar el JDK 17 portátil de Catálogo. Si ya tienes otro JDK 17, puedes usar su ruta en `JAVA_HOME`.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\Setup-Java17.ps1
+$env:JAVA_HOME = (Resolve-Path '.\backend\ms-catalogo\.tools\jdk-17.0.20.1+1').Path
+& "$env:JAVA_HOME\bin\java.exe" -version
 ```
 
-El script descarga Eclipse Temurin 17 desde la API oficial Adoptium, comprueba SHA-256 antes de extraerlo y reutiliza un JDK 17 que ya exista. Requiere Internet y `curl.exe` de Windows. También puedes proporcionar tu propio JDK 17 mediante JAVA_HOME; no es necesario instalarlo globalmente.
-
-Maven Wrapper descarga Maven 3.9.16 automáticamente la primera vez. No requiere el Maven instalado en el escritorio del autor. El wrapper es la variante oficial `only-script`, sin JAR adicional de wrapper.
-
-## Modelo y endpoints
-
-| Campo JSON | Significado / validación |
-| --- | --- |
-| `id` | Long generado por el servidor; no se envía en POST/PUT |
-| `nombre` | Obligatorio, no vacío, máximo 100 caracteres |
-| `descripcion` | Obligatoria, no vacía, máximo 2000 |
-| `categoria`, `material` | Obligatorios, no vacíos, máximo 100 cada uno |
-| `anchoCm`, `altoCm` | Decimales positivos entre 0.01 y 10000 cm, hasta dos decimales |
-| `precio` | Referencial en CLP, positivo, hasta nueve dígitos enteros y dos decimales |
-| `disponible` | Boolean obligatorio: stock/capacidad de fabricación |
-| `publicado` | Boolean obligatorio: visible en consultas públicas |
-
-Se usa BigDecimal para precio y medidas. `largoCm` de Android corresponde a `altoCm`; `activo` corresponde a `publicado`. **Un producto publicado puede no estar disponible**: la Cortina Macramé inicial (ID 6) demuestra esa diferencia. Ocultar cambia solo publicación, no disponibilidad ni ID.
-
-| Método y ruta | Acceso | Resultado |
-| --- | --- | --- |
-| GET `/api/productos` | Público | 200, lista publicada ordenada por ID |
-| GET `/api/productos/{id}` | Público | 200 publicado; 404 inexistente, oculto o archivado |
-| GET `/api/admin/productos` | ADMIN | 200, publicados y ocultos, excluidos archivados |
-| POST `/api/admin/productos` | ADMIN | 201, DTO creado y cabecera Location |
-| PUT `/api/admin/productos/{id}` | ADMIN | 200, edición completa conservando ID; 404 inexistente o archivado |
-| PATCH `/api/admin/productos/{id}/publicacion` | ADMIN | 200, cambia solo `publicado`; 404 inexistente o archivado |
-| DELETE `/api/admin/productos/{id}` | ADMIN | 204 sin cuerpo al archivar; 404 inexistente o ya archivado |
-
-PUT requiere todos los campos editables. PATCH acepta únicamente `{"publicado":false}` o `{"publicado":true}`. JSON con campos desconocidos se rechaza, incluyendo intentar asignar `id` desde el cliente.
-
-DELETE realiza una baja lógica. Marca la fila como `archivado` y conserva su ID y datos para futuras referencias de cotizaciones. Los archivados quedan fuera de ambos listados, del detalle público y de PUT y PATCH. El API actual carece de una operación de restauración. Si solo necesitas retirar temporalmente un producto del catálogo público, usa PATCH de publicación.
-
-Los errores de validación devuelven **400** con ProblemDetail y un mapa `errores` por campo. JSON ilegible o identificadores no numéricos devuelven 400. Credenciales ausentes/incorrectas devuelven **401**, y un rol no administrativo **403**. La autorización se verifica tanto en filtros HTTP como en métodos de servicio. Solo se configura una cuenta ADMIN de demostración; CLIENTE se simula exclusivamente en las pruebas para comprobar el rechazo.
-
-### Seguridad local
-
-- Bind explícito `127.0.0.1:8095`: no se expone al Samsung ni a la LAN.
-- HTTP Basic sin sesiones; la contraseña se compara con BCrypt generado al arrancar desde el entorno.
-- Swagger y consultas públicas son accesibles sin autenticación; las escrituras y el listado administrativo requieren ADMIN.
-- No se habilita CORS ni consola web de H2. CSRF está desactivado para esta API JSON stateless de demostración local.
-- No expongas esta configuración a una red pública sin HTTPS y una revisión de autenticación/CSRF/despliegue. No contiene JWT, Firebase ni registro de usuarios remoto.
-- La interfaz Swagger no conserva autorización entre recargas mediante su opción persistAuthorization; el navegador puede conservar autenticación Basic durante su sesión.
-
-## Colecciones y campañas
-
-Swagger documenta los recursos públicos `/api/colecciones` y `/api/campanias` y sus equivalentes administrativos bajo `/api/admin`. Las rutas administrativas usan el mismo HTTP Basic del catálogo.
-
-| Operación | Ruta pública | Ruta administrativa | Éxito |
-| --- | --- | --- | --- |
-| Listar | GET `/api/{recurso}` | GET `/api/admin/{recurso}` | 200 |
-| Consultar | GET `/api/{recurso}/{id}` | GET `/api/admin/{recurso}/{id}` | 200 |
-| Crear | | POST `/api/admin/{recurso}` | 201 con `Location` del detalle administrativo |
-| Actualizar | | PUT `/api/admin/{recurso}/{id}` | 200 |
-| Cambiar publicación | | PATCH `/api/admin/{recurso}/{id}/publicacion` | 200 |
-| Desactivar | | DELETE `/api/admin/{recurso}/{id}` | 204 sin cuerpo |
-
-Usa `colecciones` o `campanias` en lugar de `{recurso}`. DELETE establece `activa:false` y conserva el registro, su publicación y sus vínculos. Repetirlo devuelve 204 mientras exista el registro. Los administradores pueden consultar los inactivos y reactivarlos mediante PUT. PATCH recibe `{"publicada":true}` o `{"publicada":false}` y conserva `activa`. Un detalle público no visible o un recurso inexistente devuelve 404. Datos o IDs inválidos devuelven 400, y las rutas administrativas devuelven 401 o 403 según las credenciales y el rol.
-
-**Colección.** POST y PUT reciben `nombre`, `descripcion`, `activa`, `publicada` y `productos`, un arreglo de IDs existentes. PUT reemplaza el conjunto completo de asociaciones en una transacción. Para publicar hace falta al menos una asociación. La respuesta administrativa devuelve `productos` como IDs, incluidos los vínculos a productos ocultos o archivados. La respuesta pública usa el mismo campo con objetos de la API de productos y solo incluye productos publicados y vigentes en el catálogo (sin archivar), ordenados por ID. Un producto publicado con `disponible:false` sigue visible con ese estado. Una colección activa y publicada puede aparecer con `productos:[]` cuando ninguno de sus miembros es visible.
-
-**Campaña.** POST y PUT reciben `titulo`, `descripcion`, `inicio`, `termino`, `publicada` y `activa`. Las fechas viajan como `AAAA-MM-DD` y el término debe ser igual o posterior al inicio. El listado y el detalle públicos requieren que la campaña esté activa, publicada y vigente, con ambos límites incluidos según la fecha en `America/Santiago`. Las campañas no tienen asociaciones a productos en Room ni en el backend. La publicación local de Android puede generar avisos en Room. El endpoint guarda el estado comercial y esa integración queda pendiente.
-
-Las tablas `colecciones`, `campanias` y `coleccion_productos` se agregan a la misma H2 del catálogo mediante la configuración de esquema existente. La tabla de asociaciones usa una clave compuesta y referencias a ambas tablas. Cambiar asociaciones o desactivar una colección conserva los productos.
-
-## Prueba manual con Swagger y reinicios
-
-1. Inicia el servidor y abre Swagger. Ejecuta GET `/api/productos`: la base de desarrollo preparada contiene **8 productos**, IDs 1–8. GET `/api/productos/6` debe mostrar `disponible:false`, `publicado:true`.
-2. Pulsa **Authorize**, selecciona `basicAuth` y escribe el usuario y clave que definiste en PowerShell. No son los de Android.
-3. Ejecuta POST con este ejemplo; espera **201**, anota el ID y la cabecera Location:
-
-```json
-{
-  "nombre": "Tapiz demo de Swagger",
-  "descripcion": "Producto ficticio para la demostración académica",
-  "categoria": "Interiores",
-  "material": "Algodón natural",
-  "anchoCm": 45,
-  "altoCm": 70,
-  "precio": 29990,
-  "disponible": true,
-  "publicado": true
-}
-```
-
-4. Consulta su ID desde GET público. Edita con PUT el mismo JSON y `precio:34990`; comprueba que el catálogo público devuelve el precio nuevo.
-5. PATCH su publicación con `{"publicado":false}`: GET público por ID devuelve 404 y desaparece del listado público; GET administrativo lo conserva con el mismo ID.
-6. Detén con Ctrl+C y vuelve a iniciar desde la misma terminal. GET administrativo debe conservar el precio y la ocultación. Comprueba también una edición a un producto inicial: la carga de semillas no debe restablecerla.
-7. PATCH con `{"publicado":true}`: reaparece sin cambiar disponibilidad. Reinicia otra vez y comprueba que permanece y no hay duplicados.
-8. Envía precio negativo, nombre vacío o PATCH sin `publicado`: espera 400. Usa Logout de Authorize y prueba una operación administrativa: espera 401. Si el navegador mantiene Basic, usa una ventana privada o las pruebas automatizadas para esa comprobación.
-
-Los cambios manuales en desarrollo quedan en `backend/data/lou-araya.mv.db`. **No borres ese archivo para reiniciar**. El script de inicio siempre cambia a `backend`, por lo que la ruta relativa es estable.
-
-## Persistencia e inicialización
-
-Este microservicio es dueño de la tabla `productos` y de su secuencia de IDs. El futuro microservicio de cotizaciones deberá ejecutarse en otro puerto y tener su propia base de datos, con un archivo distinto si también usa H2. El perfil `test` usa una base H2 en memoria separada y la verificación HTTP crea su propio archivo bajo `backend/verification/`.
-
-El arranque crea las tablas en `jdbc:h2:file:./data/lou-araya;DB_CLOSE_ON_EXIT=FALSE` mediante `src/main/resources/schema.sql`. Spring ejecuta después `data.sql` y Hibernate comprueba el esquema con `ddl-auto=validate`.
-
-Si las tablas están vacías, se insertan los ocho productos originales (IDs 1–8), una colección publicada con los productos 1 y 3 y una campaña vigente hasta 30 días después del primer arranque. La secuencia de productos nuevos empieza en 9. Al reiniciar se conservan los cambios de precio, publicación, archivo y asociaciones.
-
-Las fotografías y sus nombres de recurso Android no se migran: este backend no sirve ni sube imágenes. Tampoco copia ediciones del Room del Samsung. Es un catálogo independiente.
-
-## Compilación y pruebas automatizadas
-
-Desde la raíz, en una terminal dedicada al backend:
+**Terminal 1. Eureka**
 
 ```powershell
-Set-Location .\backend
-$env:JAVA_HOME = (Get-ChildItem .\.tools -Directory -Filter 'jdk-17*' | Select-Object -First 1).FullName
-.\mvnw.cmd --version
-.\mvnw.cmd -B -ntp verify
+Set-Location .\backend\eureka-server
+.\mvnw.cmd spring-boot:run
 ```
 
-Ese JAVA_HOME afecta solo a esta terminal; no cambies el JDK de Gradle en Android Studio. Si prefieres un JDK propio, asigna su ruta a JAVA_HOME. Las pruebas verifican explícitamente que se ejecutan en Java 17 y con una URL H2 `mem`, de modo que `verify` no aprueba por accidente en Java 24 ni contra la base de desarrollo.
-
-`ProductoApiTest` utiliza el perfil `test`, H2 en memoria con nombre aleatorio, transacciones revertidas y credenciales ficticias de pruebas definidas solo en `src/test/resources`. No utiliza las variables de credenciales de desarrollo. Maven produce un JAR ejecutable en `target/backend-0.0.1-SNAPSHOT.jar`.
-
-### Verificación HTTP y persistencia reales, aisladas
-
-Con el puerto 8095 libre y después de `verify`:
+**Terminal 2. Catálogo**
 
 ```powershell
-# Desde backend:
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Verify-Backend.ps1 -JavaHome $env:JAVA_HOME
+Set-Location .\backend\ms-catalogo
+$cuenta = Get-Credential -Message 'Credenciales administrativas para este arranque de Catálogo'
+$env:LOU_ADMIN_USUARIO = $cuenta.UserName
+$env:LOU_ADMIN_CLAVE = $cuenta.GetNetworkCredential().Password
+.\mvnw.cmd spring-boot:run
 ```
 
-El script genera credenciales aleatorias solo para sus procesos, inicia tres veces el JAR real en 8095 y comprueba 31 condiciones. Usa una H2 de archivo nueva bajo `backend/verification/<UUID>/persistencia.mv.db`, **nunca `data/lou-araya`**. Verifica el CRUD de productos, la persistencia de los vínculos de una colección y las fechas, publicación y desactivación de una campaña. Al archivar un producto, comprueba que el vínculo sobreviva al reinicio y que el producto quede fuera de la colección pública. Detiene únicamente los procesos Java que creó. Los reinicios del script usan terminación del proceso y WRITE_DELAY=0 en esa base aislada. Conserva los archivos y logs de evidencia.
-
-## Resultados exactos — 18/10/2026
-
-| Verificación | Resultado |
-| --- | --- |
-| Maven Wrapper 3.9.16 con Java 17 | Correcto |
-| `mvnw.cmd -B -ntp verify` | **BUILD SUCCESS**, 11.073 s en la última ejecución |
-| Pruebas JUnit / MockMvc | **10 ejecutadas, 0 fallos, 0 errores, 0 omitidas**, 7.935 s |
-| Verificación HTTP con JAR real | **18/18 comprobaciones aprobadas** |
-| Swagger UI, JavaScript y JSON OpenAPI reales | HTTP 200 |
-| Inicio 1 y dos reinicios de H2 de archivo | Precio, ocultación/reactivación y edición de semilla conservados; 9 IDs distintos al finalizar |
-| Inicio normal con Start-Backend.ps1 | Java 17, bind 127.0.0.1:8095, base de desarrollo con 8 productos |
-| Protección de la base de desarrollo durante Maven | SHA-256 idéntico antes y después de `verify` |
-| Android / Room / Samsung | Sin modificaciones ni acciones sobre el dispositivo |
-
-Las 10 pruebas comprueban: semillas y disponibilidad independiente; creación; edición e idempotencia; ocultación/reactivación; 401 de todas las rutas administrativas y credenciales erróneas; 403 en HTTP y servicio; datos inválidos/JSON desconocido/ID no numérico; inexistentes 404; Swagger/OpenAPI y requisitos Basic; aislamiento en memoria y Java 17.
-
-Evidencia local ignorada por Git:
-
-- `.tools/maven-verify.log`
-- `target/surefire-reports/cl.louaraya.backend.ProductoApiTest.txt` y XML correspondiente.
-- `verification/9a01e953-d605-4576-a75a-c9b62ead68e6/resultados.txt`, tres logs de arranque y su base persistente de prueba.
-
-El servidor quedó **detenido** al terminar, para que puedas iniciarlo con tus credenciales. La base de desarrollo conserva los ocho productos originales; los cambios de verificación quedaron exclusivamente en la base aislada.
-
-## Estructura y archivos
-
-Todo el trabajo está dentro de `backend/`; no se modificaron archivos preexistentes de Android ni del repositorio raíz.
-
-```text
-backend/
-  .gitignore
-  .mvn/wrapper/maven-wrapper.properties
-  mvnw, mvnw.cmd
-  pom.xml
-  Setup-Java17.ps1
-  Start-Backend.ps1
-  Verify-Backend.ps1
-  README.md
-  src/main/resources/application.properties
-  src/main/resources/schema.sql
-  src/main/resources/data.sql
-  src/main/java/cl/louaraya/backend/
-    BackendApplication.java
-    controller/ProductoController.java
-    service/ProductoService.java
-    repository/ProductoRepository.java
-    model/entity/Producto.java
-    dto/ProductoRequest.java
-    dto/ProductoResponse.java
-    dto/PublicacionRequest.java
-    config/SecurityConfig.java
-    config/OpenApiConfig.java
-    exception/ApiExceptionHandler.java
-    exception/ProductoNoEncontrado.java
-  src/test/resources/application-test.properties
-  src/test/java/cl/louaraya/backend/ProductoApiTest.java
-```
-
-No se versionan `.tools`, `target`, `data`, `verification`, `.env`, claves/certificados, logs ni temporales. Los scripts PowerShell se guardan como UTF-8 con BOM para ser compatibles con Windows PowerShell 5.1 y los textos en español.
-
-## Versiones resueltas
-
-| Componente | Versión |
-| --- | --- |
-| Eclipse Temurin JDK portátil | 17.0.20.1+1 |
-| Maven / Maven Wrapper | 3.9.16 / 3.3.4 (only-script) |
-| Spring Boot | 3.5.16 |
-| Spring Data JPA | 3.5.13 (gestionado por Boot) |
-| Hibernate ORM | 6.6.53.Final (gestionado por Boot) |
-| Spring Security | 6.5.11 (gestionado por Boot) |
-| H2 | 2.3.232 (gestionado por Boot) |
-| springdoc-openapi WebMVC UI | 2.8.17 |
-| Swagger UI | 5.32.2 (transitiva) |
-
-El POM incluye Spring Web, Data JPA, Bean Validation, Security, H2, Spring Boot Test, Security Test y springdoc. No incorpora dependencias al módulo Android.
-
-## Problemas resueltos y límites
-
-- Descarga de JDK interrumpida: se completó y verificó el SHA-256 oficial.
-- Wrapper apuntaba a Maven `3` por interpretación de un argumento sin comillas en PowerShell: se regeneró con `'-Dmaven=3.9.16'` y se ejecutó correctamente.
-- BCrypt estaba creado sin registrar el PasswordEncoder de autenticación: se añadió el bean y las pruebas Basic reales aprobaron.
-- Una prueba de rol consultaba el servicio después de que MockMvc limpiara SecurityContext: se ordenaron las comprobaciones y se mantienen ambas aserciones HTTP/servicio.
-- Scripts bloqueados por la política local y lectura ANSI de acentos: se usa PowerShell hijo con política de proceso y archivos UTF-8 BOM, sin cambiar políticas globales.
-- Mockito muestra un aviso de CDS del JDK durante pruebas; no implica fallo. springdoc advierte que Swagger está habilitado: aquí es intencional para la demostración local.
-
-No quedan fallos de compilación/pruebas pendientes. Swagger fue verificado mediante HTTP, recursos JavaScript y documento OpenAPI; el recorrido visual y las credenciales que elijas se prueban manualmente en tu navegador. H2 y los scripts de inicialización son para demostración, no una política de migraciones de producción. No hay paginación, carga de fotografías, control optimista de ediciones simultáneas, usuarios persistidos, TLS ni conexión móvil; no se añadieron porque quedan fuera de esta etapa pequeña. Antes de cualquier exposición pública se requiere revisar esos aspectos y la versión soportada del stack.
-
-Sin commits, push ni merges. No se avanzó a cotizaciones, Retrofit ni otras etapas.
-
-## Fuentes oficiales consultadas
-
-- [Spring Boot 3.5: requisitos Java y Maven](https://docs.spring.io/spring-boot/3.5/system-requirements.html).
-- [Publicación de Spring Boot 3.5.16](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/).
-- [Compatibilidad springdoc 2.x / Boot 3.5.x](https://springdoc.org/v2/).
-- [Maven Wrapper](https://maven.apache.org/wrapper/).
-- [API oficial de Eclipse Adoptium](https://api.adoptium.net/).
-
-## Android con Retrofit para productos
-
-El APK debug consulta `http://127.0.0.1:8095/` de forma predeterminada. En un Samsung, esa dirección pertenece al teléfono. ADB reenvía el puerto del teléfono al mismo puerto en Windows por USB mientras el dispositivo esté conectado y autorizado. Spring puede seguir escuchando en `127.0.0.1` en Windows.
+**Terminal 3. Cotizaciones**
 
 ```powershell
-adb devices -l
-adb reverse tcp:8095 tcp:8095
-adb reverse --list
-.\gradlew.bat assembleDebug
+Set-Location .\backend\ms-cotizaciones
+$cuenta = Get-Credential -Message 'Credenciales administrativas para este arranque de Cotizaciones'
+$env:LOU_COT_ADMIN_USUARIO = $cuenta.UserName
+$env:LOU_COT_ADMIN_CLAVE = $cuenta.GetNetworkCredential().Password
+.\mvnw.cmd spring-boot:run
 ```
 
-Usa `-PlouCatalogoUrl=http://10.0.2.2:8095/` para acceder al host desde un emulador Android estándar sin `adb reverse`. La excepción HTTP de debug está limitada a esas dos direcciones. Para release configura `-PlouCatalogoUrl=https://…/`; sin una URL, el catálogo mostrará un error de configuración. Conserva la barra final en ambas URLs.
-
-### Demostración administrativa por USB
-
-Usa Java 17 y activa TLS en la misma instancia de Spring. El almacén PKCS12 debe contener la clave privada y el certificado de servidor con SAN de tipo IP para `127.0.0.1`, firmado por una CA de desarrollo. Instala en el Samsung únicamente el certificado público de esa CA como certificado de usuario. El APK debug lo acepta en las direcciones locales configuradas y sigue verificando el certificado y el nombre. Mantén la clave privada y la contraseña del almacén fuera del repositorio.
+**Terminal 4. API Gateway**
 
 ```powershell
-$env:SERVER_SSL_ENABLED = 'true'
-$env:SERVER_SSL_KEY_STORE = 'C:\ruta\catalogo-dev.p12'
-$env:SERVER_SSL_KEY_STORE_TYPE = 'PKCS12'
-# Define SERVER_SSL_KEY_STORE_PASSWORD, LOU_ADMIN_USUARIO y LOU_ADMIN_CLAVE
-# en esta terminal antes de iniciar el backend.
-.\backend\Start-Backend.ps1
+Set-Location .\backend\api-gateway
+.\mvnw.cmd spring-boot:run
 ```
 
-En otra terminal, compila debug con `-PlouCatalogoUrl=https://127.0.0.1:8095/` y conserva el mismo reenvío ADB. Si tienes un acceso HTTPS administrativo separado, usa además `-PlouCatalogoAdminUrl=https://…/`. Inicia sesión en Android con el rol administrativo local y escribe la cuenta de Spring en **Administrar productos**. La app conserva la credencial HTTP Basic en memoria mientras vive el panel. **Cambiar cuenta** permite descartarla y volver a autenticarse.
+**Terminal 5. Colecciones**
 
-### Convivencia con Room
+Usa la misma cuenta administrativa que en Catálogo para validar las asociaciones con productos.
 
-Retrofit obtiene la lista publicada y el detalle público. En administración, cada mutación confirmada vuelve a consultar el listado administrativo e invalida las consultas públicas activas. El catálogo también se actualiza al volver a la pantalla y admite actualización manual.
+```powershell
+Set-Location .\backend\ms-colecciones
+$cuenta = Get-Credential -Message 'Cuenta administrativa de Catálogo'
+$env:LOU_ADMIN_USUARIO = $cuenta.UserName
+$env:LOU_ADMIN_CLAVE = $cuenta.GetNetworkCredential().Password
+.\mvnw.cmd spring-boot:run
+```
 
-Los ocho IDs de muestra comparten las fotografías y favoritos históricos. Para el resto, los favoritos remotos usan claves distintas de los productos locales. Los favoritos anteriores siguen accesibles desde **Ver favoritos locales**. QR conserva su flujo local. Las nuevas colecciones y campañas se administran desde Spring. Los avisos de campañas anteriores conservan el acceso al contenido local. Las fotos elegidas en el panel se conservan en el dispositivo y se asocian al ID remoto después de que Spring confirma el guardado. El contrato no incluye campos de imagen ni subida de archivos.
+Gateway acepta tanto `/colecciones/api/colecciones` como la ruta de Android `/catalogo/api/colecciones`, con sus variantes administrativas bajo `api/admin/colecciones`.
 
-El contrato de red lleva IDs `Long` y valores `BigDecimal`. Android comprueba el rango del ID antes de adaptarlo a `Int`. El formulario remoto conserva los decimales del servidor. Las tarjetas y la ficha reutilizan la presentación entera de Android.
+Los tres microservicios abren su archivo H2 existente desde `./data/` en el directorio del módulo. Para repetir la verificación sobre una copia, con el servicio detenido ejecuta este bloque en su terminal **antes** de `spring-boot:run`. Conserva la misma terminal y la misma copia para el segundo arranque.
 
-### Colecciones y campañas en Android
+```powershell
+$nombre = @{ 'ms-catalogo' = 'lou-araya'; 'ms-cotizaciones' = 'lou-cotizaciones'; 'ms-colecciones' = 'lou-colecciones' }[(Get-Item .).Name]
+$carpeta = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+Copy-Item -LiteralPath ".\data\$nombre.mv.db" -Destination $carpeta.FullName
+$base = (Join-Path $carpeta.FullName $nombre).Replace('\','/')
+$env:SPRING_DATASOURCE_URL = "jdbc:h2:file:$base;IFEXISTS=TRUE;DB_CLOSE_ON_EXIT=FALSE"
+```
 
-En **Colecciones y campañas**, el administrador introduce su cuenta de Spring y puede asociar productos, configurar fechas, publicar, ocultar o desactivar contenido. Para reactivar un registro, abre **Editar**, activa **Activa** y guarda. Android envía las fechas en formato ISO y las presenta como día/mes/año. La vigencia pública la decide el servidor en la zona `America/Santiago`, incluidos los dos extremos del periodo.
+## Comprobaciones
 
-Desde el inicio de cliente, abre **Colecciones y campañas** y pulsa **Actualizar**. Una colección pública muestra los productos que devuelve Spring. Al tocar un diseño se abre su ficha remota.
+Abre el [dashboard local](http://localhost:8761/). La tabla de instancias debe mostrar `API-GATEWAY`, `MS-CATALOGO`  , `MS-COTIZACIONES` y `MS-COLECCIONES` con estado `UP`. El registro puede tardar unos segundos en aparecer en la respuesta de la API. Desde otra terminal puedes consultar nombre, host, puerto y estado.
 
-### Prueba de integración
+```powershell
+$registro = Invoke-RestMethod 'http://localhost:8761/eureka/apps' -Headers @{Accept='application/json'}
+$registro.applications.application.instance | Select-Object app, hostName, @{n='puerto';e={$_.port.'$'}}, status
+curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8095/api/productos
+Invoke-RestMethod http://127.0.0.1:8096/api/salud
+curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8080/catalogo/api/productos
+Invoke-RestMethod http://127.0.0.1:8080/cotizaciones/api/salud
+curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8095/api/admin/productos
+curl.exe -s -o NUL -w "%{http_code}\n" http://127.0.0.1:8096/api/admin/cotizaciones
+```
 
-`ProductosRetrofitTest` activa el recorrido completo cuando se define `LOU_PRUEBA_RETROFIT_URL`. Úsalo únicamente con una instancia desechable con H2 en memoria, datos iniciales y TLS. Define también `LOU_PRUEBA_RETROFIT_TRUSTSTORE`, `LOU_PRUEBA_RETROFIT_TRUSTSTORE_CLAVE`, `LOU_ADMIN_USUARIO` y `LOU_ADMIN_CLAVE` en la terminal de prueba. Ejecuta `.\gradlew.bat :app:testDebugUnitTest --rerun --tests "*ProductosRetrofitTest"`. La prueba crea, edita, oculta, republica y archiva un producto de prueba. Con el mismo entorno, ejecuta el filtro `--tests "*ContenidoRetrofitTest"` para las relaciones de colección, los estados de publicación, la reactivación y las fechas de campaña.
+Productos debe devolver 200 y salud debe indicar `servicio=cotizaciones`, `estado=OK`. Los dos listados administrativos deben devolver 401 sin credenciales. Para comprobar el registro desde cero, cierra con Ctrl+C primero los clientes y luego Eureka. Reinicia Eureka, confirma que el registro está vacío, inicia otra vez los clientes y repite las consultas.
+
+Para compilar y probar, ejecuta `.\mvnw.cmd -B -ntp verify` desde cada módulo con Java 17. Las pruebas de negocio activan el perfil `test`, que usa H2 en memoria y desactiva el cliente Eureka.
+
+## Resultado de la etapa 2 · 7 de diciembre de 2026
+
+Eureka Server compiló y generó el JAR ejecutable. Maven aprobó las 20 pruebas de Catálogo y las 12 de Cotizaciones con Eureka apagado.
+
+| Aplicación en el dashboard | Host y puerto publicados | Primer arranque | Tras reiniciar los tres procesos |
+|---|---|---|---|
+| MS-CATALOGO | 127.0.0.1:8095 | UP | UP |
+| MS-COTIZACIONES | 127.0.0.1:8096 | UP | UP |
+
+En ambos ciclos, el dashboard respondió 200, Productos devolvió 200 con ocho publicados y Salud devolvió 200 con estado OK. Los listados administrativos devolvieron 401 sin autenticación y 200 con credenciales temporales válidas. La ruta de cotizaciones propias devolvió 403 al usar el rol administrador. El endpoint de entorno de Actuator quedó inaccesible al público en los tres procesos.
+
+Los arranques usaron copias de las bases de desarrollo con `IFEXISTS=TRUE`. El volcado lógico de cada copia conservó su SHA-256 después de ambos cierres. Los archivos H2 originales también conservaron sus SHA-256 iniciales.
+
+## Rutas de API Gateway · etapa 3
+
+| Petición a 127.0.0.1:8080 | Destino en Eureka | Ruta recibida por el servicio |
+|---|---|---|
+| `/catalogo/api/productos` | `lb://MS-CATALOGO` | `/api/productos` |
+| `/cotizaciones/api/salud` | `lb://MS-COTIZACIONES` | `/api/salud` |
+
+El módulo `api-gateway` usa los starters `spring-cloud-starter-gateway-server-webflux`, `spring-cloud-starter-netflix-eureka-client` y `spring-cloud-starter-loadbalancer`. Las rutas en `src/main/resources/application.yml` usan `spring.cloud.gateway.server.webflux.routes`. Los predicados limitan cada prefijo al árbol `api/**` del servicio. `StripPrefix=1` elimina el primer segmento y `RewriteResponseHeader` adapta las URI relativas `/api/...` en la cabecera `Location` al prefijo del cliente. [Propiedades de Gateway 4.3](https://docs.spring.io/spring-cloud-gateway/reference/4.3/appendix.html)
+
+Gateway reenvía la cabecera HTTP Basic. El microservicio de destino autentica al usuario y aplica sus reglas de rol y propiedad. El descubrimiento automático de rutas está desactivado. Swagger y la consola Eureka se consultan en sus puertos directos. Si falta una instancia, la ruta devuelve 503. El mismo código cubre una conexión rechazada mientras Eureka aún conserva la dirección de una instancia detenida.
+
+### Verificación del 7 de diciembre de 2026
+
+Eureka registró `API-GATEWAY:8080`, `MS-CATALOGO:8095` y `MS-COTIZACIONES:8096` en 127.0.0.1 con estado UP. Gateway compiló con WebFlux 4.3.5. Maven aprobó las 20 pruebas de Catálogo y las 12 de Cotizaciones.
+
+| Petición por Gateway | Resultado observado |
+|---|---|
+| GET de productos, colecciones, campañas y salud | 200 y el mismo JSON que en los puertos directos |
+| GET de los listados administrativos | 401 sin credenciales y 200 con el administrador del servicio |
+| Cliente en administración y administrador en cotizaciones propias | 403 en ambos casos |
+| POST administrativo de producto y POST de cotización del cliente | 201. El detalle indicado por `Location` se pudo consultar por Gateway y por el puerto directo |
+| Reenvío de la misma cotización | 200 con el mismo identificador |
+| GET administrativo con `estado=PENDIENTE` y `estado=APROBADA` | Coincidieron los resultados filtrados directos y por Gateway |
+| Rutas de diagnóstico, nombre automático de servicio y prefijo duplicado | 404 |
+| Cotizaciones detenido y reiniciado | Salud devolvió 503 durante la parada. Catálogo siguió en 200. Tras la reinscripción, salud y la cotización de prueba volvieron a dar 200 por 8080 |
+
+Las escrituras se hicieron en copias H2 con `IFEXISTS=TRUE`. Se comprobó el SHA-256 de los archivos originales antes y después.
+
+## Android por Gateway · etapa 4
+
+Arranca los cinco procesos con los comandos PowerShell de esta guía. En una sexta terminal, desde la raíz del proyecto, prepara la demo USB:
+
+```powershell
+$adb = "$env:LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
+& $adb devices -l
+& $adb -s R5CY42JVXMT reverse tcp:8080 tcp:8080
+& $adb -s R5CY42JVXMT reverse --list
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+La propiedad `louGatewayUrl` proporciona el origen compartido. Gradle genera `http://127.0.0.1:8080/catalogo/` y `http://127.0.0.1:8080/cotizaciones/`. Las anotaciones Retrofit comienzan por `api/`. `GatewayRetrofit` valida el prefijo, la barra final y el transporte antes de construir el cliente. La excepción HTTP de debug requiere `louDemoHttpLocal=true`, el host 127.0.0.1 y el puerto 8080. Para release configura un origen HTTPS de confianza con `-PlouGatewayUrl=https://tu-servidor/`. Indicadores.cl utiliza su propio cliente HTTPS.
+
+Para explicar el recorrido, muestra `GatewayRetrofit`, `ProductosRemotos`, `ContenidoRemoto`, `CotizacionesApi`, `CotizacionesRemotasRepository` y las dos rutas en `backend/api-gateway/src/main/resources/application.yml`. Los administradores y los clientes envían las mismas cabeceras Basic que antes. La identidad del servicio para `estados_cotizaciones_servidor` se conserva en `prefijoSeguimiento`: la URL USB del Gateway reutiliza las claves anteriores de 8096, con el mismo usuario local, cuenta remota e identificador de solicitud. Véanse `AppNavigation.kt`, `SolicitudesServidorViewModel.kt` y `GatewayTest.kt`.
+
+**Verificación del 8 de diciembre de 2026.** Pasaron 101 pruebas JVM con los casos de integración activados y seis pruebas instrumentadas en el Samsung SM-A166M. El recorrido cliente → administrador → cliente creó una cotización, la llevó de PENDIENTE a EN_REVISION y APROBADA y comprobó los avisos e historial. Otras pruebas ejercitaron la ficha de producto y su conversión con Indicadores.cl, la lectura de novedades y las dos secciones del panel de contenido. Se emplearon cuentas de prueba, Room en memoria para los recorridos instrumentados y copias H2 para Spring Boot.
+
+La actualización de la aplicación debug mediante `adb install -r` conservó el paquete, el firmante, los permisos y el versionCode 1. Coincidieron los volcados lógicos de las bases instaladas (Room 6 y favoritos 1) y las huellas de los archivos de preferencias antes y justo después de actualizar. El registro de acceso de Gateway documentó 56 peticiones durante los recorridos instrumentados con el único túnel USB `tcp:8080`.
+
+En una sesión normal de cliente del Samsung, el catálogo, la ficha del producto 1, las colecciones y las campañas respondieron 200 por Gateway. La ficha mostró la fecha del dólar observado. Desde el formulario se envió una cotización con una cuenta remota temporal: Spring Boot respondió 201 y la pantalla confirmó el envío. El historial local conservó ocho cotizaciones, la base de favoritos mantuvo la misma huella y se conservaron los tres estados de seguimiento anteriores. El recuento de usuarios locales pasó de 35 tras actualizar a 36 tras la sesión normal; la comprobación no identifica el origen del alta.

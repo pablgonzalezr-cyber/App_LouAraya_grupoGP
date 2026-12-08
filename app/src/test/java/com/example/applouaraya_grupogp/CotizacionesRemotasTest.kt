@@ -21,7 +21,7 @@ class CotizacionesRemotasTest {
 
     @Before fun iniciar() {
         servidor.start()
-        repo = CotizacionesRemotasRepository(servidor.url("/").newBuilder().host("127.0.0.1").build().toString())
+        repo = servidor.repositorioCotizaciones()
     }
     @After fun cerrar() = servidor.shutdown()
 
@@ -29,7 +29,7 @@ class CotizacionesRemotasTest {
     private fun peticion(metodo: String, ruta: String, basic: String?): RecordedRequest {
         val r = servidor.takeRequest()
         assertEquals(metodo, r.method)
-        assertEquals(ruta, r.path)
+        assertEquals("/cotizaciones$ruta", r.path)
         assertEquals(basic, r.getHeader("Authorization"))
         return r
     }

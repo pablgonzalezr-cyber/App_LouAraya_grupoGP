@@ -21,7 +21,7 @@ class SolicitudesServidorTest {
 
     @Before fun iniciar() {
         servidor.start()
-        repo = CotizacionesRemotasRepository(servidor.url("/").newBuilder().host("127.0.0.1").build().toString())
+        repo = servidor.repositorioCotizaciones()
     }
     @After fun cerrar() = servidor.shutdown()
 

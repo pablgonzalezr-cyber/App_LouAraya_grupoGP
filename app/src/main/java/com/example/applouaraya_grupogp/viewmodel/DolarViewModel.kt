@@ -10,7 +10,9 @@ import kotlinx.coroutines.launch
 
 data class DolarUiState(val consulta: ConsultaDolar = ConsultaDolar(), val cargando: Boolean = false)
 
-class DolarViewModel : ViewModel() {
+class DolarViewModel internal constructor(private val repositorio: IndicadoresRepository) : ViewModel() {
+    constructor() : this(IndicadoresRepository.compartido)
+
     private val _estado = MutableStateFlow(DolarUiState())
     val estado = _estado.asStateFlow()
 
@@ -18,7 +20,7 @@ class DolarViewModel : ViewModel() {
         if (_estado.value.cargando) return
         _estado.value = _estado.value.copy(cargando = true)
         viewModelScope.launch {
-            _estado.value = DolarUiState(IndicadoresRepository.compartido.obtener(actualizar))
+            _estado.value = DolarUiState(repositorio.obtener(actualizar))
         }
     }
 }

@@ -44,8 +44,8 @@ internal interface ContenidoApi {
 }
 
 internal class ContenidoRemoto(private val productos: ProductosRemotos) {
-    private val publica by lazy { ProductosRemotos.retrofit(BuildConfig.CATALOGO_URL, false).create(ContenidoApi::class.java) }
-    private val admin by lazy { ProductosRemotos.retrofit(BuildConfig.CATALOGO_ADMIN_URL, true).create(ContenidoApi::class.java) }
+    private val publica by lazy { GatewayRetrofit.crear(BuildConfig.CATALOGO_URL, "catalogo").create(ContenidoApi::class.java) }
+    private val admin by lazy { GatewayRetrofit.crear(BuildConfig.CATALOGO_URL, "catalogo").create(ContenidoApi::class.java) }
     private val revision = MutableStateFlow(0L)
 
     fun observarCliente() = revision.map {

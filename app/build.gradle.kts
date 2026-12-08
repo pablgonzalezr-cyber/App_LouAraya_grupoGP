@@ -9,9 +9,8 @@ plugins {
 fun urlCatalogoLiteral(url: String): String =
     "\"" + url.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-val urlCatalogo = providers.gradleProperty("louCatalogoUrl")
-val urlCotizaciones = providers.gradleProperty("louCotizacionesUrl")
-val urlCatalogoAdmin = providers.gradleProperty("louCatalogoAdminUrl")
+val gateway = providers.gradleProperty("louGatewayUrl").get().trimEnd('/')
+val demoHttpLocal = providers.gradleProperty("louDemoHttpLocal").orNull == "true"
 
 android {
     namespace = "com.example.applouaraya_grupogp"
@@ -25,25 +24,21 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("boolean", "DEMO_HTTP_LOCAL", "false")
 
+        buildConfigField("String", "CATALOGO_URL", urlCatalogoLiteral("$gateway/catalogo/"))
+        buildConfigField("String", "COTIZACIONES_URL", urlCatalogoLiteral("$gateway/cotizaciones/"))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         debug {
             enableAndroidTestCoverage = providers.gradleProperty("louCoberturaSamsung").orNull == "true"
-            buildConfigField("String", "COTIZACIONES_URL", urlCatalogoLiteral(urlCotizaciones.orElse("http://127.0.0.1:8096/").get()))
-            val publica = urlCatalogo.orElse("http://127.0.0.1:8095/").get()
-            buildConfigField("String", "CATALOGO_URL", urlCatalogoLiteral(publica))
-            buildConfigField("String", "CATALOGO_ADMIN_URL", urlCatalogoLiteral(urlCatalogoAdmin.orElse(publica).get()))
+            buildConfigField("boolean", "DEMO_HTTP_LOCAL", demoHttpLocal.toString())
         }
         release {
-            buildConfigField("String", "COTIZACIONES_URL", urlCatalogoLiteral(urlCotizaciones.orElse("").get()))
-            val publica = urlCatalogo.orElse("").get()
-            buildConfigField("String", "CATALOGO_URL", urlCatalogoLiteral(publica))
-            buildConfigField("String", "CATALOGO_ADMIN_URL", urlCatalogoLiteral(urlCatalogoAdmin.orElse(publica).get()))
             optimization {
-                enable = true
+                enable = false
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
@@ -62,7 +57,8 @@ android {
 jacoco { toolVersion = "0.8.14" }
 
 // Clase original, antes de instrumentar. Los paquetes forman el denominador
-// completo de cada informe; no se filtran ViewModels ni repositorios individuales.
+// completo de cada informe; no se filtran ViGet-ChildItem ".\app\build\outputs\apk\release", ".\app\release", "$env:USERPROFILE\Desktop\Entrega_LouAraya" -Filter "app-release.apk" -File -ErrorAction SilentlyContinue |
+//Select-Object FullName, LastWriteTime, LengthewModels ni repositorios individuales.
 val clasesDebug = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
 for ((nombre, logica) in listOf("coberturaDebug" to false, "coberturaLogicaDebug" to true)) {
     tasks.register<JacocoReport>(nombre) {
@@ -104,7 +100,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.windowsizeclass)
-    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui)    
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)

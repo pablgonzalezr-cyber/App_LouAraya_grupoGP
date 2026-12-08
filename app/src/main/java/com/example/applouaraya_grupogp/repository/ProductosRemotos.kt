@@ -11,11 +11,7 @@ import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import okhttp3.Credentials
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import retrofit2.HttpException
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.*
 
 internal data class DatosProducto(
@@ -67,14 +63,14 @@ class ProductosRemotos(
     private val fotos: SharedPreferences,
     private val buscarSemillaLocal: suspend (Int) -> Producto?,
     urlPublica: String = BuildConfig.CATALOGO_URL,
-    private val urlAdmin: String = BuildConfig.CATALOGO_ADMIN_URL
+    private val urlAdmin: String = BuildConfig.CATALOGO_URL
 ) {
     private val cambios = MutableStateFlow(0L)
-    private val publica by lazy { api(urlPublica, administrativa = false) }
-    private val admin by lazy { api(urlAdmin, administrativa = true) }
+    private val publica by lazy { api(urlPublica) }
+    private val admin by lazy { api(urlAdmin) }
     private var respuestasAdmin = emptyMap<Int, ProductoRespuesta>()
 
-    val permiteAdministracion: Boolean get() = HttpUrl.parse(urlAdmin)?.isHttps == true
+    val permiteAdministracion: Boolean get() = GatewayRetrofit.basePermitida(urlAdmin, "catalogo") != null
 
     fun observarPublicados() = cambios.map { consultar { publica.publicados().map { producto(it) } } }
     fun observarDetalle(id: Int) = cambios.map { consultar { producto(publica.detalle(id.toLong())) } }
@@ -134,21 +130,8 @@ class ProductosRemotos(
 
         private fun entero(valor: BigDecimal): Int = valor.setScale(0, RoundingMode.HALF_UP).intValueExact()
 
-        internal fun api(valor: String, administrativa: Boolean): ProductosApi =
-            retrofit(valor, administrativa).create(ProductosApi::class.java)
-
-        internal fun retrofit(valor: String, administrativa: Boolean): Retrofit {
-            val url = HttpUrl.parse(valor)
-            require(url != null && url.username().isEmpty() && url.password().isEmpty() && url.encodedPath().endsWith('/') &&
-                url.query() == null && url.fragment() == null) { "Configura una URL de catálogo válida terminada en /." }
-            require(url.isHttps || (!administrativa && BuildConfig.DEBUG && url.host() in setOf("127.0.0.1", "10.0.2.2"))) {
-                "Configura HTTPS para conectar con el servidor de catálogo."
-            }
-            val cliente = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-                .retryOnConnectionFailure(false).build()
-            return Retrofit.Builder().baseUrl(url).client(cliente)
-                .addConverterFactory(GsonConverterFactory.create()).build()
-        }
+        internal fun api(url: String): ProductosApi =
+            GatewayRetrofit.crear(url, "catalogo").create(ProductosApi::class.java)
 
         internal suspend fun <T> consultar(bloque: suspend () -> T): T =
             consultar("El producto ya no está disponible (404).", bloque)

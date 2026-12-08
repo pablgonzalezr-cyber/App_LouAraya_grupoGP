@@ -12,6 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** El Gateway USB representa el mismo servicio que la URL histórica de la demo. */
+internal fun prefijoSeguimiento(url: String, usuarioLocal: Long): String {
+    val espacio = if (url == "http://127.0.0.1:8080/cotizaciones/") "http://127.0.0.1:8096/" else url
+    return "$espacio|$usuarioLocal|"
+}
+
 /** Persiste únicamente el último estado visto, separado por servicio, usuario local y propietario remoto. */
 class SeguimientoSolicitudes(private val leer: (String) -> String?, private val escribir: (String, String) -> Unit) {
     fun observar(cuenta: String, solicitud: CotizacionRemota): String? {

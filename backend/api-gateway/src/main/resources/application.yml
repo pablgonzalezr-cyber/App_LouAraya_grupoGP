@@ -1,0 +1,62 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          routes:
+            - id: colecciones-catalogo
+              order: -1
+              uri: lb://MS-COLECCIONES
+              predicates:
+                - Path=/catalogo/api/colecciones/**,/catalogo/api/admin/colecciones/**
+              filters:
+                - StripPrefix=1
+                - RewriteResponseHeader=Location, ^/api/, /catalogo/api/
+            - id: colecciones-colecciones
+              order: -1
+              uri: lb://MS-COLECCIONES
+              predicates:
+                - Path=/colecciones/api/colecciones/**,/colecciones/api/admin/colecciones/**
+              filters:
+                - StripPrefix=1
+                - RewriteResponseHeader=Location, ^/api/, /colecciones/api/
+            - id: catalogo
+              uri: lb://MS-CATALOGO
+              predicates:
+                - Path=/catalogo/api/**
+              filters:
+                - StripPrefix=1
+                - RewriteResponseHeader=Location, ^/api/, /catalogo/api/
+            - id: cotizaciones
+              uri: lb://MS-COTIZACIONES
+              predicates:
+                - Path=/cotizaciones/api/**
+              filters:
+                - StripPrefix=1
+                - RewriteResponseHeader=Location, ^/api/, /cotizaciones/api/
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+    fetch-registry: true
+    register-with-eureka: true
+  instance:
+    ip-address: 127.0.0.1
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"

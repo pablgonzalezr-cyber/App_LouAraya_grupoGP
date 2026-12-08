@@ -37,8 +37,8 @@ class ContenidoRetrofitTest {
         )
         val previas = propiedades.mapValues { (k, v) -> System.setProperty(k, v) }
         try {
-            val api = ProductosRemotos.retrofit(requireNotNull(url), true).create(ContenidoApi::class.java)
-            val productos = ProductosRemotos.api(url, true)
+            val api = GatewayRetrofit.crear(requireNotNull(url), "catalogo").create(ContenidoApi::class.java)
+            val productos = ProductosRemotos.api(url)
             val cuenta = ProductosRemotos.credencial(requireNotNull(System.getenv("LOU_ADMIN_USUARIO")),
                 requireNotNull(System.getenv("LOU_ADMIN_CLAVE")))
             runBlocking {

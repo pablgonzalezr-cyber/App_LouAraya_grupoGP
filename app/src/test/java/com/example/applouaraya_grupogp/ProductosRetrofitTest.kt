@@ -15,13 +15,13 @@ import okhttp3.ResponseBody
 class ProductosRetrofitTest {
     @Test fun administracionRechazaHttpLocal() {
         assertThrows(IllegalArgumentException::class.java) {
-            ProductosRemotos.api("http://127.0.0.1:8095/", administrativa = true)
+            ProductosRemotos.api("http://127.0.0.1:8095/")
         }
     }
 
     @Test fun conexionRechazadaTieneMensajeParaReintentar() {
         val puerto = ServerSocket(0).use { it.localPort }
-        val api = ProductosRemotos.api("http://127.0.0.1:$puerto/", administrativa = false)
+        val api = ProductosRemotos.api("https://127.0.0.1:$puerto/catalogo/")
         val error = assertThrows(IllegalStateException::class.java) {
             runBlocking { ProductosRemotos.consultar { api.publicados() } }
         }
@@ -41,8 +41,8 @@ class ProductosRetrofitTest {
         val anterior = System.setProperty("javax.net.ssl.trustStore", almacen)
         val anteriorClave = System.setProperty("javax.net.ssl.trustStorePassword", claveAlmacen)
         try {
-            val publica = ProductosRemotos.api(requireNotNull(url), administrativa = false)
-            val admin = ProductosRemotos.api(url, administrativa = true)
+            val publica = ProductosRemotos.api(requireNotNull(url))
+            val admin = ProductosRemotos.api(url)
             val credencial = ProductosRemotos.credencial(requireNotNull(System.getenv("LOU_ADMIN_USUARIO")),
                 requireNotNull(System.getenv("LOU_ADMIN_CLAVE")))
             runBlocking {
